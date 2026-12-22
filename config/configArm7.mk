@@ -26,5 +26,5 @@ LIBS = -lc -L${SYSROOT}/usr/lib -lSDL2 -lSDL2_ttf -lSDL2_image -lpthread -Wl,-Bs
 
 # flags
 CPPFLAGS = -DVERSION=\"${VERSION}\" -fPIC
-CFLAGS += -Os -Wall ${INCS} ${CPPFLAGS} -fPIC -std=gnu11 -marm -mtune=cortex-a9 -mfpu=neon-fp16 -mfloat-abi=hard -march=armv7-a+neon-fp16 -flto
-LDFLAGS += ${CFLAGS} ${LIBS} -lSDL -s
+CFLAGS += -Os -Wall -Wextra ${INCS} ${CPPFLAGS} -fPIC -std=gnu++17 -marm -mtune=cortex-a9 -mfpu=neon-fp16 -mfloat-abi=hard -march=armv7-a+neon-fp16 -flto
+LDFLAGS += ${CFLAGS} ${LIBS} -s

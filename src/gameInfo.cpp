@@ -6,6 +6,7 @@
 #include <vector>
 #include <string>
 #include <algorithm>
+#include <set>
 #include <cctype>
 #include "gameInfo.h"
 #include "helpers/strHelpers.h"
@@ -16,63 +17,61 @@ GameInfoData loadGameInfo(string filePath)
 {
     GameInfoData game;
     std::ifstream file(filePath);
-    if (file.is_open())
+    if (!file.is_open())
     {
-        std::string line;
-        std::getline(file, line); // Read the first line to check the format
-        if (line.find("/mnt/mmc/MUOS/info/core/") == 0) // New format detected
-        {
-            // Close the current file and open the new file path specified in the first line
-            file.close();
-            file.open(line);
-            if (!file.is_open())
-            {
-                std::cerr << "Error opening new file path: " << line << std::endl;
-                return game; // Return an inactive game info if the new file can't be opened
-            }
-        }
-        else
-        {
-            // If it's the old format, reset the file stream to read from the beginning again
-            file.seekg(0, std::ios::beg);
-        }
+        std::cerr << "Error opening game info: " << filePath << std::endl;
+        return game;
+    }
 
-        game.active = true;
-        int lineCount = 0;
-        while (std::getline(file, line))
-        {
-            switch (lineCount)
-            {
-                case 0:
-                    game.name = std::move(line);
-                    break;
-                case 1:
-                    game.core = std::move(line);
-                    break;
-                case 2:
-                    game.coreName = std::move(line);
-                    break;
-                case 3:
-                    game.number = std::move(line);
-                    break;
-                case 4:
-                    game.drive = std::move(line);
-                    break;
-                case 5:
-                    game.folder = std::move(line);
-                    break;
-                case 6:
-                    game.fileName = std::move(line);
-                    break;
-            }
-            lineCount++;
-        }
+    std::string line;
+    std::getline(file, line);
+    if (!line.empty() && line.back() == '\r')
+    {
+        line.pop_back();
+    }
+
+    // Some muOS versions store a content path on the first line.
+    if (line.find("/mnt/mmc/MUOS/info/core/") == 0)
+    {
         file.close();
+        file.open(line);
+        if (!file.is_open())
+        {
+            std::cerr << "Error opening game info target: " << line << std::endl;
+            return game;
+        }
     }
     else
     {
-        std::cerr << "Error opening file: " << filePath << std::endl;
+        file.clear();
+        file.seekg(0, std::ios::beg);
     }
+
+    std::vector<std::string> fields;
+    while (std::getline(file, line))
+    {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+        fields.push_back(std::move(line));
+    }
+
+    if (fields.size() < 7)
+    {
+        std::cerr << "Invalid game info (expected 7 fields): " << filePath << std::endl;
+        return game;
+    }
+
+    game.name = fields[0];
+    game.core = fields[1];
+    game.coreName = fields[2];
+    game.number = fields[3];
+    game.drive = fields[4];
+    game.folder = fields[5];
+    game.fileName = fields[6];
+    game.active = !game.name.empty() && !game.core.empty() &&
+                  !game.drive.empty() && !game.fileName.empty();
 
     return game;
 }
@@ -105,31 +104,44 @@ vector<GameInfoData> loadGameListAtPath(string folderPath)
 {
     vector<filesystem::directory_entry> entries;
     vector<GameInfoData> games;
+    std::set<std::string> seen;
 
-    // Check if directory exists
-    if (filesystem::exists(folderPath))
+    std::error_code ec;
+    if (!filesystem::exists(folderPath, ec) || ec)
     {
-        for (const auto &entry : filesystem::directory_iterator(folderPath))
+        return games;
+    }
+
+    for (const auto &entry : filesystem::directory_iterator(folderPath, ec))
+    {
+        if (!ec && entry.is_regular_file(ec) && entry.path().extension() == ".cfg")
         {
-            if (entry.path().extension() == ".cfg")
-            {
-                entries.push_back(entry);
-            }
+            entries.push_back(entry);
         }
+        ec.clear();
+    }
 
-        std::sort(entries.begin(), entries.end(), [](const filesystem::directory_entry &a, const filesystem::directory_entry &b)
-                  { return filesystem::last_write_time(a) > filesystem::last_write_time(b); });
+    std::sort(entries.begin(), entries.end(), [](const filesystem::directory_entry &a, const filesystem::directory_entry &b)
+              {
+                  std::error_code ecA;
+                  std::error_code ecB;
+                  auto timeA = filesystem::last_write_time(a, ecA);
+                  auto timeB = filesystem::last_write_time(b, ecB);
+                  if (ecA)
+                      timeA = filesystem::file_time_type::min();
+                  if (ecB)
+                      timeB = filesystem::file_time_type::min();
+                  return timeA > timeB;
+              });
 
-        for (const auto &entry : entries)
+    for (const auto &entry : entries)
+    {
+        GameInfoData gameInfo = loadGameInfo(entry.path().string());
+        if (gameInfo.active && strEndsWith(gameInfo.core, "libretro.so"))
         {
-            if (entry.path().extension() == ".cfg")
-            {
-                GameInfoData gameInfo = loadGameInfo(entry.path());
-                if (strEndsWith(gameInfo.core, "libretro.so"))
-                {
-                    games.push_back(gameInfo);
-                }
-            }
+            std::string identity = gameInfo.drive + "|" + gameInfo.folder + "|" + gameInfo.fileName;
+            if (seen.insert(identity).second)
+                games.push_back(gameInfo);
         }
     }
     return games;
@@ -141,9 +153,15 @@ GameVisualData loadGameVisualData(GameInfoData game, string folderPath)
     visualData.active = game.active;
     visualData.filePath = "";
 
+    std::error_code ec;
+    if (folderPath.empty() || !filesystem::is_directory(folderPath, ec) || ec)
+    {
+        return visualData;
+    }
+
     // Get the subdirectories in the folderPath
     vector<string> subdirectories;
-    for (const auto &entry : filesystem::directory_iterator(folderPath))
+    for (const auto &entry : filesystem::directory_iterator(folderPath, ec))
     {
         if (entry.is_directory())
         {

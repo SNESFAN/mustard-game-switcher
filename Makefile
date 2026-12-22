@@ -16,6 +16,13 @@ SRC := $(wildcard $(SRC_DIR)/*.cpp)
 _OBJ = $(SRC:.cpp=.o)
 OBJ = $(patsubst %,$(OBJ_DIR)/%,$(_OBJ))
 
+.PHONY: all clean
+
+all: $(OUTPUT_DIR)/bin/app
+
+clean:
+	rm -rf $(OUTPUT_DIR)
+
 $(OUTPUT_DIR)/bin/app: $(OBJ)
 	@echo "Compiling App: $@"
 	mkdir -p $(@D)

@@ -74,7 +74,17 @@ double approachCamY;
 int dirXInput = 0;
 int dirYInput = 0;
 
+bool joystickButton(int button)
+{
+    return joystick != nullptr && SDL_JoystickGetButton(joystick, button);
+}
 
+Uint8 joystickHat()
+{
+    if (joystick == nullptr)
+        return static_cast<Uint8>(RGPAD_CENTER);
+    return static_cast<Uint8>(SDL_JoystickGetHat(joystick, 0));
+}
 
 /**
  * @brief Initializes the SDL library and sets up the necessary components for the game switcher.
@@ -86,15 +96,33 @@ int dirYInput = 0;
 void initSDL()
 {
     // Initialize SDL
-    SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK);
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK) != 0)
+    {
+        std::cerr << "SDL initialization failed: " << SDL_GetError() << std::endl;
+        needExit = true;
+        return;
+    }
 
     // Connect joystick 0
     SDL_JoystickEventState(SDL_ENABLE);
     joystick = SDL_JoystickOpen(0);
     
     // Set the window size
-    window = SDL_CreateWindow("SDL2 Example", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, hwWidth, hwHeight, SDL_WINDOW_SHOWN);
+    window = SDL_CreateWindow("Mustard Game Switcher", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, hwWidth, hwHeight, SDL_WINDOW_SHOWN);
+    if (!window)
+    {
+        std::cerr << "Window creation failed: " << SDL_GetError() << std::endl;
+        needExit = true;
+        return;
+    }
+
     renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+    if (!renderer)
+    {
+        std::cerr << "Renderer creation failed: " << SDL_GetError() << std::endl;
+        needExit = true;
+        return;
+    }
     if (renderer)
     { 
         delete mrenderer;
@@ -102,11 +130,21 @@ void initSDL()
     }
 
     // Initialize Fonts
-    TTF_Init();
+    if (TTF_Init() != 0)
+    {
+        std::cerr << "SDL_ttf initialization failed: " << TTF_GetError() << std::endl;
+        needExit = true;
+        return;
+    }
     defaultFont = TTF_OpenFont("assets/font/jgs5.ttf", 24);
     mdFont = TTF_OpenFont("assets/font/jgs5.ttf", 28);
     lgFont = TTF_OpenFont("assets/font/jgs5.ttf", 38);
     titleFont = TTF_OpenFont("assets/font/jgs5.ttf", 45);
+    if (!defaultFont || !mdFont || !lgFont || !titleFont)
+    {
+        std::cerr << "Font loading failed: " << TTF_GetError() << std::endl;
+        needExit = true;
+    }
 }
 
 
@@ -118,6 +156,8 @@ void initSDL()
  */
 void startRender()
 {
+    if (!renderer)
+        return;
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
 }
@@ -127,6 +167,8 @@ void startRender()
  */
 void renderBlackScreen()
 {
+    if (!renderer)
+        return;
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
     SDL_RenderClear(renderer);
 }
@@ -169,7 +211,7 @@ void renderGameSwitcher()
         {
             string prettyName = selectedGame.name;
             int maxLen = 48;
-            if (prettyName.length() > maxLen)
+            if (static_cast<int>(prettyName.length()) > maxLen)
             {
                 prettyName = prettyName.substr(0, maxLen - 2) + "...";
             }
@@ -193,7 +235,7 @@ void renderGameSwitcher()
         approachCamY = (selectedY > 150) ? (selectedY - 150) : 0;
 
         drawText(listViewTitle, lgFont, renderer, leftMargin, topMargin - camY, {200, 175, 25, 255});
-        for (int i = 0; i < currentGameList.size(); i++)
+        for (size_t i = 0; i < currentGameList.size(); i++)
         {
             string prettyName = currentGameList[i].name;
             int maxLen = 48;
@@ -202,12 +244,12 @@ void renderGameSwitcher()
             if (textY > -35 && textY < 480 + 35)
             {
                 int textX = leftMargin;
-                if (prettyName.length() > maxLen)
+                if (static_cast<int>(prettyName.length()) > maxLen)
                 {
                     prettyName = prettyName.substr(0, maxLen - 2) + "...";
                 }
                 string text = prettyName;
-                if (i == selectedGameIndex)
+                if (static_cast<int>(i) == selectedGameIndex)
                 {
                     mrenderer->drawRect(0, textY - 5, 640, lineHeight, {255, 255, 255, 25});
                     drawText(text, defaultFont, renderer, textX, textY, {220, 190, 25, 255});
@@ -232,6 +274,8 @@ void renderGameSwitcher()
  */
 void renderColor(SDL_Color color)
 {
+    if (!renderer)
+        return;
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
     SDL_RenderClear(renderer);
@@ -244,6 +288,8 @@ void renderColor(SDL_Color color)
  */
 void applyRender()
 {
+    if (!renderer)
+        return;
     SDL_RenderPresent(renderer);
 }
 
@@ -318,7 +364,14 @@ void updateAppState()
 
         int jumpSize = 4;
         selectedGameIndex += dirXInput * jumpSize;
-        selectedGameIndex = std::clamp(selectedGameIndex, 0, static_cast<int>(currentGameList.size()) - 1);
+        if (currentGameList.empty())
+        {
+            selectedGameIndex = 0;
+        }
+        else
+        {
+            selectedGameIndex = std::clamp(selectedGameIndex, 0, static_cast<int>(currentGameList.size()) - 1);
+        }
     }
 
     selectedGame = (!currentGameList.empty()) ? currentGameList[(selectedGameIndex + currentGameList.size()) % currentGameList.size()] : GameInfoData{};
@@ -337,6 +390,10 @@ void updateAppState()
 void startSDLPhase()
 {
     initSDL();
+    if (needExit || !renderer || !window)
+    {
+        return;
+    }
 
     setAppState(APPSTATE_RECENTVIEW);
 
@@ -377,14 +434,14 @@ void startSDLPhase()
 
         const Uint8 *keyboardState = SDL_GetKeyboardState(NULL);
         // Exit if the user presses X
-        if (SDL_JoystickGetButton(joystick, RGBUTTON_X) || keyboardState[SDL_SCANCODE_X])
+        if (joystickButton(RGBUTTON_X) || keyboardState[SDL_SCANCODE_X])
         {
             needExit = true;
             startNextPhase = true;
         }
 
         // Select a game when A or SPACE is pressed
-        if (SDL_JoystickGetButton(joystick, RGBUTTON_A) || keyboardState[SDL_SCANCODE_SPACE])
+        if (joystickButton(RGBUTTON_A) || keyboardState[SDL_SCANCODE_SPACE])
         {
             startNextPhase = true;
         }
@@ -395,19 +452,20 @@ void startSDLPhase()
         {
             int desiredXIndex = 0;
             int desiredYIndex = 0;
-            if (SDL_JoystickGetHat(joystick, 0) == RGPAD_RIGHT || keyboardState[SDL_SCANCODE_RIGHT])
+            Uint8 hat = joystickHat();
+            if (hat == RGPAD_RIGHT || keyboardState[SDL_SCANCODE_RIGHT])
             {
                 desiredXIndex = 1;
             }
-            else if (SDL_JoystickGetHat(joystick, 0) == RGPAD_LEFT || keyboardState[SDL_SCANCODE_LEFT])
+            else if (hat == RGPAD_LEFT || keyboardState[SDL_SCANCODE_LEFT])
             {
                 desiredXIndex = -1;
             }
-            if (SDL_JoystickGetHat(joystick, 0) == RGPAD_DOWN || keyboardState[SDL_SCANCODE_DOWN])
+            if (hat == RGPAD_DOWN || keyboardState[SDL_SCANCODE_DOWN])
             {
                 desiredYIndex = -1;
             }
-            else if (SDL_JoystickGetHat(joystick, 0) == RGPAD_UP || keyboardState[SDL_SCANCODE_UP])
+            else if (hat == RGPAD_UP || keyboardState[SDL_SCANCODE_UP])
             {
                 desiredYIndex = 1;
             }
@@ -437,7 +495,7 @@ void startSDLPhase()
         updateAppState();
 
         // Shutdown if MENU or ESCAPE is pressed
-        if (sdlTime > 0.1 && (SDL_JoystickGetButton(joystick, RGBUTTON_MENU) || keyboardState[SDL_SCANCODE_ESCAPE]))
+        if (sdlTime > 0.1 && (joystickButton(RGBUTTON_MENU) || keyboardState[SDL_SCANCODE_ESCAPE]))
         {
             // drawTextCentered("Hold to Power Off...", defaultFont, renderer, 0, 200, 640, defaultTextColor);
             if (shutoffHoldTimer > 0.34)
@@ -451,7 +509,7 @@ void startSDLPhase()
             }
 
             shutoffHoldTimer += deltaTime;
-            if (SDL_JoystickGetButton(joystick, RGBUTTON_SELECT))
+            if (joystickButton(RGBUTTON_SELECT))
             {
                 // If select is held, exit immediately
                 shutoffHoldTimer += 1;
@@ -506,10 +564,22 @@ void startSDLPhase()
  */
 void cleanupSDL()
 {
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
-    TTF_CloseFont(defaultFont);
-    TTF_CloseFont(titleFont);
+    delete mrenderer;
+    mrenderer = nullptr;
+    if (joystick)
+    {
+        SDL_JoystickClose(joystick);
+        joystick = nullptr;
+    }
+    if (defaultFont) TTF_CloseFont(defaultFont);
+    if (mdFont) TTF_CloseFont(mdFont);
+    if (lgFont) TTF_CloseFont(lgFont);
+    if (titleFont) TTF_CloseFont(titleFont);
+    defaultFont = mdFont = lgFont = titleFont = nullptr;
+    if (renderer) SDL_DestroyRenderer(renderer);
+    if (window) SDL_DestroyWindow(window);
+    renderer = nullptr;
+    window = nullptr;
     TTF_Quit();
     SDL_Quit();
 }
@@ -527,7 +597,7 @@ void cleanupSDL()
  * @param argv An array of command-line arguments.
  * @return 0 if the program exits successfully, 1 otherwise.
  */
-int main(int argc, char *argv[])
+int main(int /*argc*/, char ** /*argv*/)
 {
     setbuf(stdout, NULL);
 
@@ -649,7 +719,11 @@ int main(int argc, char *argv[])
                 // Execute the command when not in debug mode
                 if (!debugMode)
                 {
-                    system(cmd.c_str());
+                    int launchStatus = system(cmd.c_str());
+                    if (launchStatus != 0)
+                    {
+                        std::cerr << "Game launch command failed with status " << launchStatus << std::endl;
+                    }
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(25));
                 sync();
