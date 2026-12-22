@@ -1,5 +1,7 @@
-# Run this to build and test the app for x86
-./clean.sh
+#!/bin/sh
+set -eu
+
+make clean
 make
 cd output/x86/bin
-./app
+exec ./app

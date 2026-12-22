@@ -21,5 +21,5 @@ LIBS = -lc -L/usr/lib -lSDL2 -lSDL2_ttf -lSDL2_image -lpthread -Wl,-Bstatic,-lut
 # flags
 CPPFLAGS = -DVERSION=\"${VERSION}\" -fPIC
 CPPFLAGS += -DDEBUG
-CFLAGS += -Os -Wall ${INCS} ${CPPFLAGS} -std=gnu11
-LDFLAGS += ${CFLAGS} ${LIBS} -lSDL -s
+CFLAGS += -Os -Wall -Wextra ${INCS} ${CPPFLAGS} -std=gnu++17
+LDFLAGS += ${CFLAGS} ${LIBS} -s

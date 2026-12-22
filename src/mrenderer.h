@@ -34,7 +34,10 @@ namespace Mustard
             // Release textures and clean up resources if needed
             for (auto &pair : textureMap)
             {
-                SDL_DestroyTexture(pair.second.texture);
+                if (pair.second.texture)
+                    SDL_DestroyTexture(pair.second.texture);
+                if (pair.second.surface)
+                    SDL_FreeSurface(pair.second.surface);
             }
             textureMap.clear();
         }
@@ -72,9 +75,13 @@ namespace Mustard
                 SDL_FreeSurface(surface);
                 return nullptr;
             }
+            int width = surface->w;
+            int height = surface->h;
+            SDL_FreeSurface(surface);
+            surface = nullptr;
         
             // Cache the texture
-            TextureData data{filename, surface, texture, surface->w, surface->h, (double)surface->w / (double)surface->h};
+            TextureData data{filename, nullptr, texture, width, height, height == 0 ? 1.0 : (double)width / (double)height};
             textureMap[filename] = data;
             return &textureMap[filename];
         }
